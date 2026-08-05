@@ -1,1 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE Rule PUBLIC "sailpoint.dtd" "sailpoint.dtd">
+<Rule name="Cert Signoff To Entitlement Owner"
+      type="CertificationSignOffApprover"
+      language="beanshell">
+  <Description>
+    After the initial certifier signs off or approval by the user's new manager then route the certification to the entitlement owner.
+    After the entitlement owner signs off, stop the chain so the certification closes.
+  </Description>
+  <Source>
+    import java.util.Map;
+    import java.util.HashMap;
+    import java.util.List;
+    import sailpoint.object.Certification;
+    import sailpoint.object.Identity;
+    import sailpoint.object.CertificationItem;
+    import sailpoint.object.CertificationEntity;
+    import sailpoint.object.ManagedAttribute;
+    import sailpoint.tools.Util;
 
+    Map result = null;
+
+    // If someone has already signed off before the current signer,
+    // do not send to anyone else. This makes the chain only one extra level.
+    List history = certification.getSignOffHistory();
+    if (history != null && !history.isEmpty()) {
+      return null;
+    }
+
+    Identity entitlementOwner = null;
+
+    List entities = certification.getEntities();
+    if (entities != null) {
+      for (Object entObj : entities) {
+        CertificationEntity entity = (CertificationEntity) entObj;
+        List items = entity.getItems();
+        if (items == null) {
+          continue;
+        }
+
+        for (Object itemObj : items) {
+          CertificationItem item = (CertificationItem) itemObj;
+
+          Object certifiable = item.getCertifiable();
+          if (certifiable instanceof ManagedAttribute) {
+            ManagedAttribute ma = (ManagedAttribute) certifiable;
+            Identity owner = ma.getOwner();
+
+            if (owner != null) {
+              entitlementOwner = owner;
+              break;
+            }
+          }
+        }
+
+        if (entitlementOwner != null) {
+          break;
+        }
+      }
+    }
+
+    if (entitlementOwner == null) {
+      return null;
+    }
+
+    // Prevent loop: do not route back to same signer
+    if (certifier != null && entitlementOwner.getName().equals(certifier.getName())) {
+      return null;
+    }
+
+    result = new HashMap();
+    result.put("identity", entitlementOwner);
+    return result;
+  </Source>
+</Rule>
